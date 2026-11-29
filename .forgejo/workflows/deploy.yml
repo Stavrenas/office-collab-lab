@@ -1,11 +1,9 @@
 name: Deploy
 
-# Forgejo Actions on the VPS host runner (label `platform`).
-# A GitHub push only mirror-syncs; this file is what builds and deploys.
+# Backup / manual only. Primary build+deploy runs on GitHub Actions
+# (self-hosted `platform` runner) so logs are visible there.
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 concurrency:

@@ -1,0 +1,75 @@
+name: Deploy
+
+# GitHub self-hosted runner on the VPS (CrowdSec blocks GitHub-hosted IPs).
+# Job 1 mirrors to Forgejo; job 2 builds and deploys so build logs show here.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: office-collab-lab-deploy
+  cancel-in-progress: false
+
+env:
+  FORGEJO_REPO: office-collab-lab
+
+jobs:
+  sync:
+    name: Mirror to Forgejo
+    if: github.server_url == 'https://github.com'
+    runs-on: [self-hosted, linux, platform]
+    steps:
+      - name: Mirror-sync on Forgejo
+        env:
+          FORGEJO_TOKEN: ${{ secrets.FORGEJO_TOKEN }}
+          FORGEJO_HOST: ${{ secrets.FORGEJO_HOST }}
+        run: |
+          set -euo pipefail
+          : "${FORGEJO_TOKEN:?Set Actions secret FORGEJO_TOKEN}"
+          HOST="${FORGEJO_HOST:-git.77.237.239.74.sslip.io}"
+          url="https://${HOST}/api/v1/repos/platform/${FORGEJO_REPO}/mirror-sync"
+          code=$(curl -sS -o /tmp/fj-sync.json -w "%{http_code}" \
+            -X POST \
+            -H "Authorization: token ${FORGEJO_TOKEN}" \
+            -H "Content-Type: application/json" \
+            -d '{}' \
+            "$url")
+          echo "HTTP $code  $url"
+          cat /tmp/fj-sync.json || true
+          echo
+          case "$code" in
+            200|201|202|204) exit 0 ;;
+            *) exit 1 ;;
+          esac
+
+  deploy:
+    name: Build and deploy
+    if: github.server_url == 'https://github.com'
+    needs: sync
+    runs-on: [self-hosted, linux, platform]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Sync and deploy
+        run: |
+          set -euo pipefail
+          DEST=/opt/apps/office-collab-lab/src
+          ENV_FILE=/opt/apps/office-collab-lab/.env
+          mkdir -p "$DEST"
+          rsync -a --no-group --delete \
+            --exclude '.git' \
+            --exclude 'node_modules' \
+            --exclude '.venv' \
+            --exclude 'storage/files' \
+            --exclude 'storage/revisions' \
+            --exclude 'evidence' \
+            ./ "$DEST/"
+          docker compose -f "$DEST/compose.platform.yaml" \
+            --env-file "$ENV_FILE" \
+            up -d --build
+          docker compose -f "$DEST/compose.platform.yaml" \
+            --env-file "$ENV_FILE" \
+            ps
