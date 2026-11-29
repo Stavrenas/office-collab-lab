@@ -37,3 +37,4 @@ jobs:
           docker compose -f "$DEST/compose.platform.yaml" \
             --env-file "$ENV_FILE" \
             ps
+          chown -R github-runner:github-runner "$(dirname "$DEST")"
